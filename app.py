@@ -101,7 +101,7 @@ def get_pool_data(pool_type, date_str):
             elif pool_type == "炸板池":
                 df = ak.stock_zt_pool_zbgc_em(date=date_str) # 修正后的炸板池接口
             elif pool_type == "强势股池":
-                df = ak.stock_gp_zt_pool_em(date=date_str)
+                df = ak.stock_zt_pool_strong_em(date=date_str) # 修正后的强势股池接口
             else:
                 return pd.DataFrame()
             
