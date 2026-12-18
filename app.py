@@ -3,7 +3,6 @@ import akshare as ak
 import pandas as pd
 from datetime import datetime, timedelta
 import sqlite3
-import os
 
 # 页面配置：全屏宽屏
 st.set_page_config(page_title="全市场异动池复盘", page_icon="🔥", layout="wide", initial_sidebar_state="expanded")
@@ -82,7 +81,7 @@ with st.sidebar:
     manual_refresh = st.button("🔄 手动获取最新数据", use_container_width=True, type="primary")
     
     st.divider()
-    st.success("✅ 纯净版：专注四大异动池，15分钟本地缓存，彻底告别限流！")
+    st.success("✅ 极速版：使用标准换手率，15分钟本地缓存，秒级加载！")
     st.info("💡 提示：想看最新数据时，手动点击上面的按钮即可。")
 
 # 获取异动池数据（带数据库缓存，15分钟刷新一次）
@@ -92,16 +91,16 @@ def get_pool_data(pool_type, date_str):
     df = get_cache('pool_cache', 'pool_type', cache_key, max_age_minutes=15)
     
     if df is None:
-        # 2. 缓存失效，从服务器拉取（使用最新正确的AKShare接口）
+        # 2. 缓存失效，从服务器拉取
         try:
             if pool_type == "涨停池":
                 df = ak.stock_zt_pool_em(date=date_str)
             elif pool_type == "跌停池":
-                df = ak.stock_zt_pool_dtgc_em(date=date_str) # 修正后的跌停池接口
+                df = ak.stock_zt_pool_dtgc_em(date=date_str)
             elif pool_type == "炸板池":
-                df = ak.stock_zt_pool_zbgc_em(date=date_str) # 修正后的炸板池接口
+                df = ak.stock_zt_pool_zbgc_em(date=date_str)
             elif pool_type == "强势股池":
-                df = ak.stock_zt_pool_strong_em(date=date_str) # 修正后的强势股池接口
+                df = ak.stock_zt_pool_strong_em(date=date_str)
             else:
                 return pd.DataFrame()
             
@@ -113,21 +112,32 @@ def get_pool_data(pool_type, date_str):
     
     return df
 
-# 定义一个通用的显示函数，确保代码和名称在最前面
+# 定义一个通用的显示函数，处理单位转换和列排序
 def display_pool(df, pool_name):
     if not df.empty:
-        # 智能识别名称列
-        name_col = '名称' if '名称' in df.columns else ('股票名称' if '股票名称' in df.columns else None)
-        code_col = '代码' if '代码' in df.columns else ('股票代码' if '股票代码' in df.columns else None)
+        # 复制一份数据进行处理，避免修改原始缓存
+        df_show = df.copy()
         
-        # 重新排列列顺序，把核心指标放最前面
-        preferred_cols = [code_col, name_col, '连板数', '涨跌幅', '最新价', '换手率', '流通市值', '所属行业']
-        show_cols = [col for col in preferred_cols if col in df.columns and col is not None]
+        # 1. 核心需求：将“流通市值”和“总市值”从“元”转换为“亿元”
+        for col in ['流通市值', '总市值']:
+            if col in df_show.columns:
+                # 转换为亿元，并保留两位小数
+                df_show[col] = (df_show[col] / 100000000).round(2)
+                # 修改列名，加上单位提示
+                df_show.rename(columns={col: f"{col}(亿)"}, inplace=True)
+                
+        # 2. 智能识别名称列
+        name_col = '名称' if '名称' in df_show.columns else ('股票名称' if '股票名称' in df_show.columns else None)
+        code_col = '代码' if '代码' in df_show.columns else ('股票代码' if '股票代码' in df_show.columns else None)
         
-        other_cols = [col for col in df.columns if col not in show_cols]
+        # 3. 重新排列列顺序，把核心指标放最前面（直接使用原生的'换手率'）
+        preferred_cols = [code_col, name_col, '连板数', '涨跌幅', '最新价', '换手率', '流通市值(亿)', '总市值(亿)', '所属行业']
+        show_cols = [col for col in preferred_cols if col in df_show.columns and col is not None]
+        
+        other_cols = [col for col in df_show.columns if col not in show_cols]
         final_cols = show_cols + other_cols
         
-        st.dataframe(df[final_cols], use_container_width=True, hide_index=True)
+        st.dataframe(df_show[final_cols], use_container_width=True, hide_index=True)
     else:
         st.info(f"暂无{pool_name}数据")
 
@@ -142,6 +152,7 @@ if manual_refresh or 'data_loaded' not in st.session_state:
         df_zt = get_pool_data("涨停池", today_str)
         if not df_zt.empty:
             st.metric(label="今日涨停家数", value=f"{len(df_zt)} 只")
+            # 按连板数降序排列
             display_pool(df_zt.sort_values(by='连板数', ascending=False) if '连板数' in df_zt.columns else df_zt, "涨停池")
             
     with tab2:
