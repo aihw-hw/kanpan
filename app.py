@@ -36,25 +36,30 @@ def init_db():
 
 init_db()
 
-# 从数据库读取缓存
+# 从数据库读取缓存（增加了防崩溃保护）
 def get_cache(table, key_col=None, key_val=None, max_age_minutes=5):
-    conn = sqlite3.connect('stock_data.db')
-    c = conn.cursor()
-    
-    if key_col and key_val:
-        c.execute(f"SELECT data, timestamp FROM {table} WHERE {key_col}=?", (key_val,))
-    else:
-        # 对于全量数据，只取最新的一条
-        c.execute(f"SELECT data, timestamp FROM {table} ORDER BY id DESC LIMIT 1")
+    try:
+        conn = sqlite3.connect('stock_data.db')
+        c = conn.cursor()
         
-    row = c.fetchone()
-    conn.close()
-    
-    if row:
-        data_str, timestamp_str = row
-        timestamp = datetime.strptime(timestamp_str, '%Y-%m-%d %H:%M:%S')
-        if datetime.now() - timestamp < timedelta(minutes=max_age_minutes):
-            return pd.read_json(data_str)
+        if key_col and key_val:
+            c.execute(f"SELECT data, timestamp FROM {table} WHERE {key_col}=?", (key_val,))
+        else:
+            c.execute(f"SELECT data, timestamp FROM {table} ORDER BY id DESC LIMIT 1")
+            
+        row = c.fetchone()
+        conn.close()
+        
+        if row:
+            data_str, timestamp_str = row
+            timestamp = datetime.strptime(timestamp_str, '%Y-%m-%d %H:%M:%S')
+            if datetime.now() - timestamp < timedelta(minutes=max_age_minutes):
+                # 尝试解析 JSON，如果失败则返回 None
+                return pd.read_json(data_str)
+    except Exception as e:
+        # 如果读取或解析出错，返回 None，让程序去服务器重新拉取
+        print(f"缓存读取失败，将重新获取数据: {e}")
+        return None
     return None
 
 # 写入数据库缓存
@@ -139,6 +144,26 @@ def get_pool_data(pool_type, date_str):
     
     return df
 
+# 定义一个通用的显示函数，确保代码和名称在最前面
+def display_pool(df, pool_name):
+    if not df.empty:
+        # 智能识别名称列（兼容不同接口可能返回的列名）
+        name_col = '名称' if '名称' in df.columns else ('股票名称' if '股票名称' in df.columns else None)
+        code_col = '代码' if '代码' in df.columns else ('股票代码' if '股票代码' in df.columns else None)
+        
+        # 重新排列列顺序，把代码和名称放最前面，接着是连板数、涨跌幅等核心指标
+        preferred_cols = [code_col, name_col, '连板数', '涨跌幅', '最新价', '换手率', '流通市值', '所属行业']
+        # 过滤掉不存在的列
+        show_cols = [col for col in preferred_cols if col in df.columns and col is not None]
+        
+        # 如果还有其他列，也加在后面
+        other_cols = [col for col in df.columns if col not in show_cols]
+        final_cols = show_cols + other_cols
+        
+        st.dataframe(df[final_cols], use_container_width=True, hide_index=True)
+    else:
+        st.info(f"暂无{pool_name}数据")
+
 # 主逻辑
 if manual_refresh or 'df_spot' not in st.session_state:
     today_str = datetime.now().strftime('%Y%m%d')
@@ -166,32 +191,22 @@ if manual_refresh or 'df_spot' not in st.session_state:
         df_zt = get_pool_data("涨停池", today_str)
         if not df_zt.empty:
             st.metric(label="今日涨停家数", value=f"{len(df_zt)} 只")
-            zt_cols = ['代码', '名称', '连板数', '封板资金', '最新价', '涨跌幅', '换手率', '流通市值', '所属行业']
-            zt_cols = [col for col in zt_cols if col in df_zt.columns]
-            st.dataframe(df_zt[zt_cols].sort_values(by='连板数', ascending=False), use_container_width=True, hide_index=True)
-        else:
-            st.warning("暂无涨停数据（非交易时段或接口限流）")
+            display_pool(df_zt.sort_values(by='连板数', ascending=False) if '连板数' in df_zt.columns else df_zt, "涨停池")
             
     with tab2:
         df_dt = get_pool_data("跌停池", today_str)
         if not df_dt.empty:
             st.metric(label="今日跌停家数", value=f"{len(df_dt)} 只")
-            st.dataframe(df_dt, use_container_width=True, hide_index=True)
-        else:
-            st.info("暂无跌停数据")
+            display_pool(df_dt, "跌停池")
             
     with tab3:
         df_zb = get_pool_data("炸板池", today_str)
         if not df_zb.empty:
             st.metric(label="今日炸板家数", value=f"{len(df_zb)} 只")
-            st.dataframe(df_zb, use_container_width=True, hide_index=True)
-        else:
-            st.info("暂无炸板数据")
+            display_pool(df_zb, "炸板池")
             
     with tab4:
         df_qs = get_pool_data("强势股池", today_str)
         if not df_qs.empty:
             st.metric(label="今日强势股数量", value=f"{len(df_qs)} 只")
-            st.dataframe(df_qs, use_container_width=True, hide_index=True)
-        else:
-            st.info("暂无强势股数据")
+            display_pool(df_qs, "强势股池")
