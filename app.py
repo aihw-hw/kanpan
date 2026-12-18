@@ -78,7 +78,7 @@ with st.sidebar:
     st.success("✅ 终极防封版：采用 SQLite 本地数据库缓存，5分钟内不重复请求服务器！")
     st.info("💡 提示：想看最新数据时，手动点击上面的按钮即可。")
 
-# 获取自选股数据（带数据库缓存）
+# 【核心修复】：使用 stock_bid_ask_em 接口获取单只股票实时盘口数据
 def get_watchlist_data(codes):
     code_list = [c.strip() for c in codes.split(',') if c.strip()]
     df_list = []
@@ -88,10 +88,18 @@ def get_watchlist_data(codes):
         df = get_cache('watchlist_cache', 'code', code, max_age_minutes=5)
         
         if df is None:
-            # 2. 缓存失效，从服务器拉取
+            # 2. 缓存失效，从服务器拉取（使用正确的单只股票接口）
             try:
-                symbol = f"sh{code}" if code.startswith('6') else f"sz{code}"
-                df = ak.stock_zh_a_spot_em(symbol=symbol)
+                # 使用 stock_bid_ask_em 接口，支持 symbol 参数
+                df = ak.stock_bid_ask_em(symbol=code)
+                
+                # 将返回的键值对格式转换为单行 DataFrame
+                # 接口返回的是 item 和 value 两列，需要转置
+                df = df.set_index('item').T
+                
+                # 添加股票代码列
+                df['代码'] = code
+                
                 # 3. 写入数据库缓存
                 set_cache('watchlist_cache', 'code', code, df)
             except Exception as e:
@@ -102,7 +110,12 @@ def get_watchlist_data(codes):
             df_list.append(df)
     
     if df_list:
-        return pd.concat(df_list, ignore_index=True)
+        # 合并所有股票数据
+        result_df = pd.concat(df_list, ignore_index=True)
+        # 调整列顺序，把代码和名称放前面
+        cols = ['代码', '名称'] + [c for c in result_df.columns if c not in ['代码', '名称']]
+        result_df = result_df[[c for c in cols if c in result_df.columns]]
+        return result_df
     return pd.DataFrame()
 
 # 获取异动池数据（带数据库缓存，15分钟刷新一次）
@@ -143,7 +156,8 @@ if manual_refresh or 'df_spot' not in st.session_state:
         df_spot = get_watchlist_data(stock_input)
     
     if not df_spot.empty:
-        show_cols = ['代码', '名称', '最新价', '涨跌幅', '涨跌额', '成交量', '成交额', '换手率', '量比', '市盈率-动态']
+        # 选择要显示的列（stock_bid_ask_em 返回的列名）
+        show_cols = ['代码', '名称', '最新', '涨幅', '涨跌', '总手', '金额', '换手', '量比', '最高', '最低', '今开', '昨收']
         show_cols = [col for col in show_cols if col in df_spot.columns]
         st.dataframe(df_spot[show_cols], use_container_width=True, hide_index=True)
         st.session_state['df_spot'] = df_spot
