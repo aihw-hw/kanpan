@@ -5,15 +5,18 @@
     <title>A股涨跌停池实时监控</title>
     <style>
         body { font-family: 'Microsoft YaHei', sans-serif; background-color: #f4f7f6; margin: 0; padding: 20px; }
-        .container { max-width: 1000px; margin: 0 auto; }
+        .container { max-width: 1200px; margin: 0 auto; }
         h2 { text-align: center; color: #333; }
-        .controls { text-align: center; margin-bottom: 20px; }
-        input, button { padding: 8px 15px; font-size: 16px; border-radius: 4px; border: 1px solid #ccc; }
-        button { background-color: #007bff; color: white; border: none; cursor: pointer; margin-left: 10px; }
-        table { width: 100%; border-collapse: collapse; background: white; box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
+        .controls { text-align: center; margin-bottom: 20px; background: #fff; padding: 15px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); }
+        input, button, select { padding: 8px 15px; font-size: 16px; border-radius: 4px; border: 1px solid #ccc; margin: 0 5px; }
+        button { background-color: #007bff; color: white; border: none; cursor: pointer; }
+        button:hover { background-color: #0056b3; }
+        table { width: 100%; border-collapse: collapse; background: white; box-shadow: 0 2px 8px rgba(0,0,0,0.1); margin-top: 20px; }
         th, td { padding: 12px; text-align: center; border-bottom: 1px solid #eee; }
-        th { background-color: #fafafa; }
+        th { background-color: #fafafa; font-weight: bold; }
         .up { color: #ff4d4f; font-weight: bold; }
+        .down { color: #52c41a; font-weight: bold; }
+        .status { text-align: center; margin-top: 10px; color: #666; }
     </style>
 </head>
 <body>
@@ -21,20 +24,89 @@
 <div class="container">
     <h2>🔥 A股短线情绪监控台 🔥</h2>
     <div class="controls">
-        <label>输入API Token: </label>
+        <label>API Token: </label>
         <input type="text" id="tokenInput" placeholder="填入你的智兔API Token" style="width: 300px;">
-        <button onclick="alert('网页框架已成功加载！接下来可以接入真实的涨停池数据了！')">获取数据</button>
+        <label>日期: </label>
+        <input type="date" id="dateInput">
+        <select id="poolType">
+            <option value="ztgc">涨停池</option>
+            <option value="dtgc">跌停池</option>
+        </select>
+        <button onclick="fetchData()">获取数据</button>
     </div>
-    <table>
+    <div class="status" id="statusText">请先输入 Token 并选择日期，然后点击获取数据</div>
+    
+    <table id="dataTable" style="display:none;">
         <thead>
-            <tr><th>股票代码</th><th>股票名称</th><th>最新价</th><th>连板数</th><th>封单资金</th></tr>
+            <tr id="tableHeader"></tr>
         </thead>
-        <tbody>
-            <tr><td>000001</td><td>测试龙头</td><td class="up">10.00</td><td>3 板</td><td>2.5 亿</td></tr>
-            <tr><td>600000</td><td>测试先锋</td><td class="up">20.00</td><td>2 板</td><td>1.8 亿</td></tr>
-        </tbody>
+        <tbody id="tableBody"></tbody>
     </table>
 </div>
+
+<script>
+    // 默认设置今天的日期
+    document.getElementById('dateInput').valueAsDate = new Date();
+
+    async function fetchData() {
+        const token = document.getElementById('tokenInput').value.trim();
+        const date = document.getElementById('dateInput').value.replace(/-/g, ''); // 格式转为 YYYYMMDD
+        const pool = document.getElementById('poolType').value;
+        const statusText = document.getElementById('statusText');
+        const dataTable = document.getElementById('dataTable');
+        const tableHeader = document.getElementById('tableHeader');
+        const tableBody = document.getElementById('tableBody');
+
+        if (!token) {
+            alert('请先输入你的智兔 API Token！');
+            return;
+        }
+
+        statusText.innerText = '⏳ 正在拉取数据，请稍候...';
+        dataTable.style.display = 'none';
+
+        // 智兔 API 接口地址
+        const url = `https://api.zhituapi.com/hs/pool/${pool}/${date}?token=${token}`;
+
+        try {
+            const response = await fetch(url);
+            const result = await response.json();
+            
+            // 假设返回的数据在 data 字段里，且是一个数组
+            let dataList = result.data || result;
+            
+            if (!Array.isArray(dataList) || dataList.length === 0) {
+                statusText.innerText = '⚠️ 未获取到数据，请检查 Token 或日期是否正确（周末/节假日无数据）';
+                return;
+            }
+
+            // 动态生成表头 (取前6个常用字段展示)
+            const firstItem = dataList[0];
+            const keys = Object.keys(firstItem).slice(0, 6); 
+            tableHeader.innerHTML = keys.map(key => `<th>${key}</th>`).join('');
+
+            // 生成表格内容
+            tableBody.innerHTML = dataList.map(item => {
+                return `<tr>${keys.map(key => {
+                    let val = item[key];
+                    // 简单判断涨跌颜色
+                    let className = '';
+                    if (key.includes('pct') || key.includes('涨幅')) {
+                        className = val > 0 ? 'up' : (val < 0 ? 'down' : '');
+                    }
+                    return `<td class="${className}">${val !== undefined ? val : '-'}</td>`;
+                }).join('')}</tr>`;
+            }).join('');
+
+            statusText.innerText = `✅ 成功获取 ${dataList.length} 条数据！`;
+            dataTable.style.display = 'table';
+
+        } catch (error) {
+            statusText.innerText = '❌ 请求失败，请检查网络连接或 Token 是否有效';
+            console.error(error);
+        }
+    }
+</script>
 
 </body>
 </html>
