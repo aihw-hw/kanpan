@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>A股涨跌停池实时监控</title>
+    <style>
+        body { font-family: 'Microsoft YaHei', sans-serif; background-color: #f4f7f6; margin: 0; padding: 20px; }
+        .container { max-width: 1000px; margin: 0 auto; }
+        h2 { text-align: center; color: #333; }
+        .controls { text-align: center; margin-bottom: 20px; }
+        input, button { padding: 8px 15px; font-size: 16px; border-radius: 4px; border: 1px solid #ccc; }
+        button { background-color: #007bff; color: white; border: none; cursor: pointer; margin-left: 10px; }
+        table { width: 100%; border-collapse: collapse; background: white; box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
+        th, td { padding: 12px; text-align: center; border-bottom: 1px solid #eee; }
+        th { background-color: #fafafa; }
+        .up { color: #ff4d4f; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>🔥 A股短线情绪监控台 🔥</h2>
+    <div class="controls">
+        <label>输入API Token: </label>
+        <input type="text" id="tokenInput" placeholder="填入你的智兔API Token" style="width: 300px;">
+        <button onclick="alert('网页框架已成功加载！接下来可以接入真实的涨停池数据了！')">获取数据</button>
+    </div>
+    <table>
+        <thead>
+            <tr><th>股票代码</th><th>股票名称</th><th>最新价</th><th>连板数</th><th>封单资金</th></tr>
+        </thead>
+        <tbody>
+            <tr><td>000001</td><td>测试龙头</td><td class="up">10.00</td><td>3 板</td><td>2.5 亿</td></tr>
+            <tr><td>600000</td><td>测试先锋</td><td class="up">20.00</td><td>2 板</td><td>1.8 亿</td></tr>
+        </tbody>
+    </table>
+</div>
+
+</body>
+</html>
